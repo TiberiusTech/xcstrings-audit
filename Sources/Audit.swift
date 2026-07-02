@@ -1,6 +1,6 @@
 import Foundation
 
-struct LanguageResult {
+struct LanguageResult: Encodable {
     let language: String
     var translated = 0
     var needsReview = 0
@@ -12,22 +12,52 @@ struct LanguageResult {
         guard total > 0 else { return 100 }
         return translated * 100 / total
     }
+
+    enum CodingKeys: String, CodingKey {
+        case language, translated, needsReview, missing, total, percent
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(language, forKey: .language)
+        try container.encode(translated, forKey: .translated)
+        try container.encode(needsReview, forKey: .needsReview)
+        try container.encode(missing, forKey: .missing)
+        try container.encode(total, forKey: .total)
+        try container.encode(percent, forKey: .percent)
+    }
 }
 
-struct AuditResult {
+struct AuditResult: Encodable {
     let file: String
     let sourceLanguage: String
     var languages: [LanguageResult]
+    /// Keys Xcode marked as stale: the string is still in the catalog but
+    /// no longer found in code. Dead weight for every translator.
+    var staleKeys: [String]
 
     var missingCount: Int {
         languages.reduce(0) { $0 + $1.missing.count }
     }
+
+    var minimumPercent: Int {
+        languages.map(\.percent).min() ?? 100
+    }
 }
 
 func audit(catalog: Catalog, file: String, onlyLanguages: Set<String>) -> AuditResult {
-    // Keys the developer marked as "don't translate" are not the
-    // translator's problem, so they don't count against any language.
-    let keys = catalog.strings.filter { $0.value.shouldTranslate != false }
+    // Two kinds of keys are not the translator's problem: ones marked
+    // "don't translate", and stale ones (still in the catalog but no
+    // longer in code — translating those is pure waste). Neither counts
+    // against any language; stale keys get their own report line.
+    let keys = catalog.strings.filter {
+        $0.value.shouldTranslate != false && $0.value.extractionState != "stale"
+    }
+
+    let staleKeys = catalog.strings
+        .filter { $0.value.extractionState == "stale" }
+        .map(\.key)
+        .sorted()
 
     // The language list is whatever appears anywhere in the catalog.
     // A language that exists for even one key is expected for all of them.
@@ -46,33 +76,28 @@ func audit(catalog: Catalog, file: String, onlyLanguages: Set<String>) -> AuditR
     for language in languages.sorted() {
         var result = LanguageResult(language: language)
         for (key, entry) in keys {
-            guard let unit = entry.localizations?[language]?.stringUnit else {
+            guard let localization = entry.localizations?[language] else {
                 // In the source language a key with no explicit entry just
                 // falls back to the key itself — that's normal, not missing.
                 if language == catalog.sourceLanguage {
-                    result.translated += 1
-                } else if entry.localizations?[language] != nil {
-                    // Plural variations etc. — present, count as translated.
                     result.translated += 1
                 } else {
                     result.missing.append(key)
                 }
                 continue
             }
-            switch unit.state {
-            case "translated":
-                result.translated += 1
-            case "needs_review":
-                result.needsReview += 1
-            default: // "new", "stale", anything future
-                result.missing.append(key)
+            switch UnitState.of(localization) {
+            case .translated: result.translated += 1
+            case .needsReview: result.needsReview += 1
+            case .missing: result.missing.append(key)
             }
         }
         result.missing.sort()
         results.append(result)
     }
 
-    return AuditResult(file: file, sourceLanguage: catalog.sourceLanguage, languages: results)
+    return AuditResult(file: file, sourceLanguage: catalog.sourceLanguage,
+                       languages: results, staleKeys: staleKeys)
 }
 
 func printReport(_ result: AuditResult, verbose: Bool) {
@@ -90,5 +115,21 @@ func printReport(_ result: AuditResult, verbose: Bool) {
                 print("           missing: \(key)")
             }
         }
+    }
+    if !result.staleKeys.isEmpty {
+        print("  stale keys no longer used in code: \(result.staleKeys.count)")
+        if verbose {
+            for key in result.staleKeys {
+                print("           stale: \(key)")
+            }
+        }
+    }
+}
+
+func printJSON(_ results: [AuditResult]) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    if let data = try? encoder.encode(results), let json = String(data: data, encoding: .utf8) {
+        print(json)
     }
 }

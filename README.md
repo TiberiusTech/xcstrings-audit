@@ -25,25 +25,32 @@ Localizable.xcstrings  (source: en)
 
 ```bash
 xcstrings-audit <file-or-directory> ...   # directories are walked recursively
-xcstrings-audit --verbose MyApp/          # list every missing key
+xcstrings-audit --verbose MyApp/          # list every missing / stale key
 xcstrings-audit --lang de,fr MyApp/       # only check some languages
 xcstrings-audit --strict MyApp/           # exit 1 if anything is missing
+xcstrings-audit --min-coverage 90 MyApp/  # exit 1 if any language is below 90%
+xcstrings-audit --json MyApp/             # machine-readable output
 ```
 
-`--strict` is the CI use case. Add it as a build step and a PR can't merge
-with half-translated strings again.
+`--strict` and `--min-coverage` are the CI use case. Add one as a build
+step and a PR can't merge with half-translated strings again —
+`--min-coverage` is the pragmatic choice while a language is being
+brought up to speed. `--json` exists so a CI job can post the numbers
+wherever you want them.
 
 ## What counts as missing
 
 - a key with no entry for a language → missing
-- state `new` or `stale` → missing
+- state `new` → missing
 - state `needs_review` → not missing, but reported separately
+- **plural/device variations**: a group is only as translated as its
+  worst variant — `one` translated but `other` still `new` means missing
 - `shouldTranslate: false` keys are skipped entirely
+- **stale keys** (still in the catalog, no longer in code) are excluded
+  from every language's count — translating them is wasted money — and
+  reported on their own line instead
 - keys with no explicit source-language entry are fine (they fall back to
   the key itself, that's how catalogs work)
-
-Plural variations are counted as present without checking each variant —
-good enough for my projects so far. PRs welcome if you need more.
 
 ## Install
 
