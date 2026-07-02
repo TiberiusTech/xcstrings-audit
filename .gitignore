@@ -1,0 +1,26 @@
+# macOS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# secrets / environment
+.env
+.env.*
+*.pem
+*.p12
+id_rsa*
+credentials.json
+GoogleService-Info.plist
+
+# dependencies / build
+node_modules/
+build/
+dist/
+DerivedData/
+.swiftpm/
+.build/
+
+# archives
+*.zip
+*.tar.gz
